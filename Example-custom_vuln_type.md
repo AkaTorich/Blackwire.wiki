@@ -1,0 +1,120 @@
+# custom_vuln_type
+
+**Свой тип уязвимости** · _Custom vulnerability type_
+
+Пример из SDK / SDK example: [`sdk/examples/custom_vuln_type`](https://github.com/AkaTorich/Blackwire/tree/main/sdk/examples/custom_vuln_type). Как подключить — [Пакет SDK](Пакет-SDK) · How to use — [SDK package](SDK-package).
+
+## main.adr
+
+```python
+# Автор определяет новый тип на Adder, без изменения ядра.
+# The author defines a new type in Adder, without changing the engine.
+
+# Строка на языке игры; работает и в describe/check. / A string in the game language; also works in describe/check.
+def tr(ru, en):
+    if plugin.lang() == "en":
+        return en
+    return ru
+
+def describe_signal(event):
+    ring = "BLACKWIRE"
+    shift = (event["seed"] + event["device"]["id"]) % len(ring)
+    return {"layout":{"ring":ring,"shift":shift,"suffix":event["params"].get("suffix","!")},
+        "fields":["signal"],
+        "hints":[tr("Нужно переставить символы кольца сигнала.","The characters of the signal ring must be rearranged."),tr("Сдвинь ring влево на shift позиций.","Rotate ring left by shift positions."),tr("Склей ring[shift:] + ring[:shift] и добавь suffix.","Join ring[shift:] + ring[:shift] and append suffix.")]}
+
+def check_signal(event):
+    layout = event["profile"]["layout"]
+    expected = layout["ring"][layout["shift"]:] + layout["ring"][:layout["shift"]] + layout["suffix"]
+    return {"ok":event["payload"].get("signal","") == expected,"feedback":tr("Неверная перестановка сигнала или suffix.","Wrong signal rotation or suffix.")}
+
+def load(event):
+    kind = plugin.exploit_type("signal_lock", {"name":"Signal Lock","profile":"describe_signal","validate":"check_signal","market":"custom_vuln_type:signal_tool"})
+    template = plugin.template("server")
+    template["os"] = "SignalOS 1.0"
+    template["org"] = null
+    template["router"] = null
+    template["domain"] = null
+    template["lan_ip"] = null
+    template["custom_vulns"] = []
+    template["services"] = [{"name":"signal","port":7001,"version":"1.0","running":true,"banner":"Signal Lock","pages":[]}]
+    device = plugin.device_type("signal_node",template)
+    plugin.vulnerability("signal_entry", {"device_type":device,"service":"signal","version_prefix":"1.","access":"shell","exploit":{"kind":kind,"params":{"suffix":"-ENTRY"}}})
+    plugin.vulnerability("signal_kernel", {"device_type":device,"local":true,"version_prefix":"SignalOS","access":"root","exploit":{"kind":kind,"params":{"suffix":"-ROOT"}}})
+    plugin.catalog("market","signal_tool",{"name":"Signal Weaver","desc":tr("Эксплоит авторского типа Signal Lock, исходник на Adder.","Exploit for the custom Signal Lock type, source in Adder."),"price":180,"file":"signal_solver.adr","code":plugin.asset("signal_solver.adr")})
+
+def create(event):
+    count = plugin.get("created",0) + 1
+    ip = f"198.18.250.{count}"
+    mid = plugin.spawn("custom_vuln_type:signal_node",{"hostname":f"signal-node-{count}","ip":ip,"up":true})
+    plugin.user(mid,"operator","signal123",false)
+    plugin.set("created",count)
+    print(tr("Создан узел:","Host created:"),ip)
+    print(tr("Свой тип целиком определён функциями describe_signal и check_signal.","The custom type is defined entirely by the functions describe_signal and check_signal."))
+    print(tr("Подсказки: research -h 3","Hints: research -h 3"),ip,"custom_vuln_type:signal_entry")
+    print(tr("Свой эксплоит: exploit new ~/scripts/signal.adr","Your own exploit: exploit new ~/scripts/signal.adr"),ip,"custom_vuln_type:signal_entry")
+    print(tr("Готовый: market buy custom_vuln_type:signal_tool","Ready-made: market buy custom_vuln_type:signal_tool"))
+```
+
+## plugin.json
+
+```json
+{
+  "id": "custom_vuln_type",
+  "name": "Лаборатория авторских уязвимостей",
+  "name_en": "Custom Vulnerability Lab",
+  "version": "1.0.0",
+  "api": 1,
+  "entry": "main.adr",
+  "assets": [
+    "signal_solver.adr"
+  ],
+  "permissions": [
+    "content"
+  ],
+  "events": {
+    "on_load": "load"
+  },
+  "commands": {
+    "type_create": "create"
+  }
+}
+```
+
+## signal_solver.adr
+
+```python
+# signal_solver.adr — готовый исходник для авторского типа Signal Lock.
+# signal_solver.adr — a ready-made source for the custom Signal Lock type.
+
+# Строка на языке игры. / A string in the game language.
+def tr(ru, en):
+    if sys.lang() == "en":
+        return en
+    return ru
+
+if len(sys.args) < 2:
+    print(tr("Использование: signal_solver.adr адрес [id]", "Usage: signal_solver.adr address [id]"))
+    exit(1)
+try:
+    target = sys.args[1]
+    selector = sys.args[2] if len(sys.args) > 2 else "custom_vuln_type:signal_entry"
+    profile = net.research(target,selector)
+    if profile["kind"] != "custom_vuln_type:signal_lock":
+        print(tr("Нужен авторский тип Signal Lock.", "The custom Signal Lock type is required."))
+        exit(1)
+    layout = profile["layout"]
+    signal = layout["ring"][layout["shift"]:] + layout["ring"][:layout["shift"]] + layout["suffix"]
+    payload = {"fingerprint":profile["fingerprint"],"signal":signal}
+    check = net.probe(target,selector,payload)
+    print(check["feedback"])
+    if not check["ok"]:
+        exit(1)
+    result = net.privesc(payload,selector) if profile["local"] else net.exploit(target,selector,payload)
+    print(result)
+    if not result["ok"]:
+        exit(1)
+except as error:
+    print(tr("Эксплоит отклонён:", "Exploit rejected:"),error)
+    exit(1)
+```
